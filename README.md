@@ -2,7 +2,13 @@
 
 A bring-your-own-key chat client for **GLM-5.4 Uncensored** (754B MoE loop transformer, MXFP8, 131K API context) served by the [OpenUncensored API](https://openuncensored.com). One shared, dependency-free web UI powers both a native Windows desktop app and a native iOS app.
 
-The 754B model (~780 GB of weights) runs on OpenUncensored's GPUs, so no local GPU, model download or server is needed. You just need an OpenUncensored API key from [openuncensored.com/credits](https://openuncensored.com/credits); it is stored only on your device and sent directly to `api.openuncensored.com`.
+The 754B model (~780 GB of weights) runs on OpenUncensored's GPUs, so no local GPU, model download or server is needed. You can either use the built-in **Free mode** or bring your own OpenUncensored API key from [openuncensored.com/credits](https://openuncensored.com/credits). Keys are stored only on your device; OpenUncensored requests go directly to `api.openuncensored.com`.
+
+### Free mode (built-in, no key needed)
+
+The release builds include a free mode that uses open-source models through OpenRouter with a key baked in at build time (via the `OPENROUTER_API_KEY` CI secret, never committed): primary `nvidia/nemotron-3.5-super-vl:free`, automatic fallback `scaledown/toolcall:free`. It is on by default when the built-in key is present; switch to **OpenUncensored (BYOK)** in Settings to chat with GLM-5.4 Uncensored instead. Free models are rate-limited and are not GLM-5.4 Uncensored. The public repo's `web/config.js` ships with an empty key so local builds are BYOK-only unless you fill it in yourself.
+
+> Free mode sends chat requests to `openrouter.ai`. Because the key is embedded in the app, anyone with the app can extract it — use a low-quota key dedicated to this app.
 
 <p align="center">
   <img src="docs/desktop_welcome.png" alt="Desktop welcome screen" width="780">
