@@ -37,8 +37,8 @@
       <div class="chat-inner">
         <section id="welcome" class="welcome">
           <div class="welcome-badge"><i></i>LIVE · UNFILTERED · OPENUNCENSORED API</div>
-          <h1>Ask <span class="grad-text">GLM-5.4 Uncensored</span> anything.</h1>
-          <p class="welcome-copy">A 754B-parameter MoE loop transformer with its refusals removed by directional ablation, served live through the OpenUncensored API. Bring your own key — it stays on this device.</p>
+          <h1 id="heroTitle">Ask <span class="grad-text">GLM-5.4 Uncensored</span> anything.</h1>
+          <p id="heroCopy" class="welcome-copy">A 754B-parameter MoE loop transformer with its refusals removed by directional ablation, served live through the OpenUncensored API. Bring your own key — it stays on this device.</p>
 
           <div class="stat-row" aria-label="Model facts">
             <div class="stat"><strong>754B</strong><span>parameters</span></div>
@@ -58,6 +58,16 @@
             <div class="key-row">
               <input id="gateKeyInput" type="password" placeholder="ou-..." autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="OpenUncensored API key">
               <button id="gateKeySave" class="btn primary" type="button">Save key</button>
+            </div>
+          </div>
+
+          <div id="freeNote" class="key-gate free-note hidden">
+            <div class="key-gate-head">
+              <div>
+                <div class="key-gate-title">Free mode is on</div>
+                <div class="key-gate-sub" id="freeNoteSub">An open-source model via OpenRouter is built into this app. No API key needed.</div>
+              </div>
+              <button id="freeSwitchBtn" class="btn ghost small" type="button">Use GLM-5.4 (BYOK)</button>
             </div>
           </div>
 
@@ -102,6 +112,15 @@
       </button>
     </div>
     <div class="drawer-body">
+      <section class="field-group hidden" id="backendGroup">
+        <label>Model backend</label>
+        <div class="segmented" id="backendBtns" role="radiogroup" aria-label="Model backend">
+          <button type="button" data-backend="free" role="radio">Free</button>
+          <button type="button" data-backend="openuncensored" role="radio">OpenUncensored</button>
+        </div>
+        <div class="field-hint" id="backendHint">Free mode uses open-source models through OpenRouter with the key built into this app. Free models are rate-limited.</div>
+      </section>
+
       <section class="field-group">
         <label for="keyInput">OpenUncensored API key</label>
         <div class="key-row">
@@ -159,6 +178,7 @@
 
   <script src="vendor/marked.min.js"></script>
   <script src="vendor/purify.min.js"></script>
+  <script src="config.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

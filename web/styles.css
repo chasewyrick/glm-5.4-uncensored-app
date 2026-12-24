@@ -227,6 +227,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   background: linear-gradient(180deg, rgba(255, 176, 32, 0.075), rgba(124, 107, 255, 0.055));
   box-shadow: 0 18px 50px rgba(0, 0, 0, 0.28), inset 0 1px 0 rgba(255, 255, 255, 0.05);
 }
+.key-gate.free-note {
+  border-color: rgba(124, 107, 255, 0.34);
+  background: linear-gradient(180deg, rgba(124, 107, 255, 0.11), rgba(255, 176, 32, 0.05));
+}
+.key-gate.free-note .key-gate-head { align-items: center; }
+
 .key-gate.shake { animation: shake 0.34s ease; }
 .key-gate-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
 .key-gate-title { font-size: 14px; font-weight: 700; color: #f6f2e6; }
