@@ -1,0 +1,56 @@
+name: GLM54Chat
+options:
+  bundleIdPrefix: com.chasewyrick
+  deploymentTarget:
+    iOS: "15.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    IPHONEOS_DEPLOYMENT_TARGET: "15.0"
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+targets:
+  GLM54Chat:
+    type: application
+    platform: iOS
+    deploymentTarget: "15.0"
+    sources:
+      - path: Sources
+      - path: Resources/Assets.xcassets
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.chasewyrick.glm54chat
+        PRODUCT_NAME: GLM54Chat
+        INFOPLIST_FILE: Resources/Info.plist
+        MARKETING_VERSION: "1.0.0"
+        CURRENT_PROJECT_VERSION: "1"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+        CODE_SIGN_STYLE: Automatic
+        GENERATE_INFOPLIST_FILE: NO
+        SWIFT_OPTIMIZATION_LEVEL: "-O"
+    postBuildScripts:
+      - name: Bundle web UI
+        basedOnDependencyAnalysis: false
+        script: |
+          set -euo pipefail
+          SRC="${SRCROOT}/../web"
+          DEST="${TARGET_BUILD_DIR}/${UNLOCALIZED_RESOURCES_FOLDER_PATH}/www"
+          if [ ! -f "$SRC/index.html" ]; then
+            echo "error: web UI not found at $SRC" >&2
+            exit 1
+          fi
+          rm -rf "$DEST"
+          mkdir -p "$DEST"
+          cp -R "$SRC/." "$DEST/"
+          echo "Bundled web UI into $DEST"
+schemes:
+  GLM54Chat:
+    build:
+      targets:
+        GLM54Chat: all
+    run:
+      config: Debug
+    archive:
+      config: Release

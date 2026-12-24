@@ -1,0 +1,111 @@
+name: Build unsigned iOS IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "web/**"
+      - "ios/**"
+      - ".github/workflows/build-ios-ipa.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-unsigned-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-ipa:
+    name: Build GLM-5.4 Chat (unsigned)
+    runs-on: macos-26-intel
+    timeout-minutes: 25
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: |
+          set -euo pipefail
+          curl -fsSL -o "$RUNNER_TEMP/xcodegen.zip" https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip
+          unzip -q "$RUNNER_TEMP/xcodegen.zip" -d "$RUNNER_TEMP/xcodegen-dist"
+          echo "$RUNNER_TEMP/xcodegen-dist/xcodegen/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/xcodegen-dist/xcodegen/bin/xcodegen" --version
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Build unsigned app bundle
+        working-directory: ios
+        run: |
+          set -euo pipefail
+          rm -rf build
+          mkdir -p build
+          xcodebuild \
+            -project GLM54Chat.xcodeproj \
+            -scheme GLM54Chat \
+            -configuration Release \
+            -sdk iphoneos \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath build/dd \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            CURRENT_PROJECT_VERSION="${GITHUB_RUN_NUMBER}" \
+            build 2>&1 | tee build/xcodebuild.log | tail -n 80
+
+          APP="build/dd/Build/Products/Release-iphoneos/GLM54Chat.app"
+          test -d "$APP"
+          test -x "$APP/GLM54Chat"
+          test -f "$APP/www/index.html"
+          test -f "$APP/www/style.css" || test -f "$APP/www/styles.css"
+          echo "--- bundle checks ---"
+          file "$APP/GLM54Chat"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleVersion" "$APP/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleDisplayName" "$APP/Info.plist"
+          ls -la "$APP" | head -30
+          du -sh "$APP" "$APP/www"
+
+      - name: Package unsigned IPA
+        working-directory: ios
+        run: |
+          set -euo pipefail
+          APP="build/dd/Build/Products/Release-iphoneos/GLM54Chat.app"
+          rm -rf build/Payload && mkdir -p build/Payload
+          cp -R "$APP" build/Payload/
+          (cd build && zip -r -q -y ../GLM54Chat-unsigned.ipa Payload)
+          ls -lh GLM54Chat-unsigned.ipa
+          unzip -l GLM54Chat-unsigned.ipa | head -35
+          shasum -a 256 GLM54Chat-unsigned.ipa | tee GLM54Chat-unsigned.ipa.sha256
+
+      - name: Upload unsigned IPA artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: GLM54Chat-unsigned-ipa
+          path: |
+            ios/GLM54Chat-unsigned.ipa
+            ios/GLM54Chat-unsigned.ipa.sha256
+            ios/build/xcodebuild.log
+          if-no-files-found: warn
+          retention-days: 30
+
+      - name: Job summary
+        if: success()
+        run: |
+          {
+            echo "### Unsigned iOS IPA built"
+            echo ""
+            echo "Download the **GLM54Chat-unsigned-ipa** artifact, unzip it and sideload \`GLM54Chat-unsigned.ipa\` with Sideloadly, AltStore, TrollStore or ESign."
+            echo ""
+            echo "\`\`\`"
+            cat ios/GLM54Chat-unsigned.ipa.sha256
+            echo "\`\`\`"
+            echo ""
+            echo "Bundle ID: \`com.chasewyrick.glm54chat\` · Version: \`1.0.0\`"
+          } >> "$GITHUB_STEP_SUMMARY"

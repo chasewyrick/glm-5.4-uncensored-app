@@ -1,0 +1,10 @@
+__pycache__/
+*.pyc
+windows/build/
+windows/dist/
+windows/*.spec
+ios/build/
+ios/Resources/www/
+ios/*.ipa
+qa/
+.venv/
