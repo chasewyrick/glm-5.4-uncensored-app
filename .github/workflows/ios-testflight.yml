@@ -24,6 +24,15 @@ on:
         required: false
         type: boolean
         default: false
+    secrets:
+      APPLE_TEAM_ID:
+        required: true
+      APPLE_API_KEY_P8:
+        required: true
+      APPLE_KEY_ID:
+        required: true
+      APPLE_ISSUER_ID:
+        required: true
   push:
     tags:
       - "ios-tf-*"
