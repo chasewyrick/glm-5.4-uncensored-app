@@ -12,6 +12,44 @@
   const FREE = Object.assign({ apiKey: "", model: "", fallbackModel: "" }, window.GLM54_FREE || {});
   FREE.apiKey = String(FREE.apiKey || "").trim();
   const HAS_FREE_KEY = !!FREE.apiKey;
+  const PROVIDER_DEFS = {
+    free: {
+      label: "OpenRouter — free models (built-in key)", base: OPENROUTER_BASE, model: () => FREE.model || "nvidia/nemotron-3.5-super-vl:free",
+      fallback: () => FREE.fallbackModel || "", needsKey: "builtin", editableBase: false, local: false,
+      kind: "free", hint: "Open-source models through OpenRouter with the key built into this app. Free models are rate-limited."
+    },
+    pollinations: {
+      label: "Pollinations — free (no key)", base: "https://text.pollinations.ai/openai", model: "openai-fast", fallback: "",
+      needsKey: "none", editableBase: false, local: false, kind: "free",
+      hint: "Free public OpenAI-compatible gateway by the open-source Pollinations.AI project. No API key needed; rate-limited."
+    },
+    ollama: {
+      label: "Ollama — local (open source)", base: "http://localhost:11434/v1", model: "llama3.2", fallback: "",
+      needsKey: "optional", editableBase: true, local: true, kind: "local",
+      hint: "Run ollama serve, pull a model (e.g. ollama pull llama3.2) and set OLLAMA_ORIGINS=* so the app is allowed to call it."
+    },
+    lmstudio: {
+      label: "LM Studio — local", base: "http://localhost:1234/v1", model: "local-model", fallback: "",
+      needsKey: "optional", editableBase: true, local: true, kind: "local",
+      hint: "Start LM Studio's local server (Developer -> Start Server) and enable CORS in its server settings if requests fail."
+    },
+    llamacpp: {
+      label: "llama.cpp server — local (open source)", base: "http://localhost:8080/v1", model: "gpt-3.5-turbo", fallback: "",
+      needsKey: "optional", editableBase: true, local: true, kind: "local",
+      hint: "Start llama-server -m model.gguf --host 127.0.0.1 --port 8080 and use the model id shown by the server (or leave the default)."
+    },
+    custom: {
+      label: "Custom OpenAI-compatible server", base: "https://api.example.com/v1", model: "", fallback: "",
+      needsKey: "optional", editableBase: true, local: false, kind: "custom",
+      hint: "Any OpenAI-compatible API: vLLM, LiteLLM, Hugging Face router, Groq, Together, etc. Enter its base URL, model id and optional API key."
+    },
+    openuncensored: {
+      label: "OpenUncensored — GLM-5.4 (your key)", base: API_BASE, model: MODEL, fallback: "",
+      needsKey: "required", editableBase: false, local: false, kind: "byok",
+      hint: "GLM-5.4 Uncensored via OpenUncensored. Requires your own prepaid API key from openuncensored.com/credits."
+    }
+  };
+  const PROVIDER_IDS = Object.keys(PROVIDER_DEFS);
   const KEY_STORAGE = "glm54.apiKey";
   const SETTINGS_STORAGE = "glm54.settings.v1";
   const CHAT_STORAGE = "glm54.chat.v1";
@@ -77,20 +115,37 @@
   function loadSettings() {
     let raw = {};
     try { raw = JSON.parse(store.get(SETTINGS_STORAGE) || "{}") || {}; } catch (_) { raw = {}; }
-    const loaded = {
+    let provider = raw.provider;
+    if (!PROVIDER_IDS.includes(provider)) {
+      if (raw.backend === "openuncensored") provider = "openuncensored";
+      else if (raw.backend === "free" && HAS_FREE_KEY) provider = "free";
+      else provider = HAS_FREE_KEY ? "free" : "openuncensored";
+    }
+    if (provider === "free" && !HAS_FREE_KEY) provider = "openuncensored";
+    return {
       effort: EFFORTS.includes(raw.effort) ? raw.effort : DEFAULTS.effort,
       systemPrompt: typeof raw.systemPrompt === "string" ? raw.systemPrompt : DEFAULTS.systemPrompt,
       temperature: clampNumber(raw.temperature, 0, 2, DEFAULTS.temperature),
       topP: clampNumber(raw.topP, 0.05, 1, DEFAULTS.topP),
       maxTokens: Math.round(clampNumber(raw.maxTokens, 512, 16384, DEFAULTS.maxTokens)),
-      backend: HAS_FREE_KEY && raw.backend !== "openuncensored" ? "free" : "openuncensored"
+      provider,
+      providers: raw.providers && typeof raw.providers === "object" ? raw.providers : {}
     };
-    if (!HAS_FREE_KEY) loaded.backend = "openuncensored";
-    return loaded;
   }
 
-  function useFree() {
-    return HAS_FREE_KEY && settings.backend === "free";
+  function getProvider() {
+    const id = PROVIDER_IDS.includes(settings.provider) ? settings.provider : "pollinations";
+    const def = PROVIDER_DEFS[id];
+    const saved = (settings.providers && settings.providers[id]) || {};
+    const base = def.editableBase ? String(saved.base || def.base) : def.base;
+    const model = String(saved.model !== undefined ? saved.model : (typeof def.model === "function" ? def.model() : def.model)) || "";
+    const key = String(saved.key || "");
+    const fallback = typeof def.fallback === "function" ? def.fallback() : (def.fallback || "");
+    return { id, def, base, model, key, fallback, kind: def.kind };
+  }
+
+  function requiresByok() {
+    return settings.provider === "openuncensored";
   }
 
   function saveSettings() {
@@ -250,7 +305,13 @@
     return new ApiError(`${base}${extra ? ` (${extra})` : ""}`, status, code);
   }
 
-  function errorMarkdown(err, free) {
+  function errorMarkdown(err, mode) {
+    const free = mode === "free" || mode === true;
+    if (mode === "local" || mode === "custom") {
+      if (err instanceof ApiError && err.status === 401) return "**Authentication failed.** The server rejected the API key. Check the server key in Settings.";
+      const m = String((err && err.message) || "Try again.").replace(/`/g, "'").replace(/\*/g, "");
+      return `**${mode === "local" ? "Local server" : "Custom server"} request failed.** ${m}`;
+    }
     if (free) {
       if (err instanceof ApiError) {
         if (err.status === 429) return "**Free mode is rate-limited.** Wait a few seconds and send again, or switch to **OpenUncensored (BYOK)** in Settings.";
@@ -282,9 +343,10 @@
     if (usage.cost !== undefined && usage.cost !== null && Number.isFinite(Number(usage.cost))) stats.cost = Number(usage.cost);
   }
 
-  async function streamChat({ payload, signal, onStart, onChunk, apiBase, apiKeyValue, free, fallbackModel }) {
+  async function streamChat({ payload, signal, onStart, onChunk, apiBase, apiKeyValue, free, fallbackModel, mode, providerLabel, providerId }) {
     const base = (apiBase || API_BASE).replace(/\/+$/, "");
-    const models = free && fallbackModel ? [payload.model, fallbackModel] : [payload.model];
+    const canFallback = (mode === "free" || free === true) && !!fallbackModel && fallbackModel !== payload.model;
+    const models = canFallback ? [payload.model, fallbackModel] : [payload.model];
     let res = null;
     let usedModel = payload.model;
     for (let i = 0; i < models.length; i++) {
@@ -292,28 +354,30 @@
       try {
         res = await fetch(`${base}/chat/completions`, {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "Accept": "text/event-stream",
-            "Authorization": `Bearer ${apiKeyValue || apiKey}`
-          },
+          headers: Object.assign(
+            { "Content-Type": "application/json", "Accept": "text/event-stream" },
+            apiKeyValue ? { "Authorization": `Bearer ${apiKeyValue}` } : {}
+          ),
           body: JSON.stringify({ ...payload, model: usedModel }),
           signal
         });
       } catch (err) {
         if (err && err.name === "AbortError") throw err;
-        throw new ApiError(free ? "Network error — could not reach openrouter.ai. Check your connection and try again." : "Network error — could not reach api.openuncensored.com. Check your connection and try again.", 0, "network_error");
+        const netMsg = mode === "local" || mode === "custom"
+          ? `Network error — could not reach ${providerLabel || "the server"} at ${base}. Make sure it is running and allows requests from this app (CORS).`
+          : (free ? "Network error — could not reach the free model server. Check your connection and try again." : "Network error — could not reach api.openuncensored.com. Check your connection and try again.");
+        throw new ApiError(netMsg, 0, "network_error");
       }
       if (res.ok) break;
       const raw = await res.text().catch(() => "");
-      const retryable = free && [400, 404, 408, 429, 500, 502, 503].includes(res.status);
+      const retryable = canFallback && [400, 404, 408, 429, 500, 502, 503].includes(res.status);
       if (retryable && i < models.length - 1) continue;
       throw apiErrorFromResponse(res.status, raw);
     }
     if (!res || !res.ok) throw new ApiError("No model available.", 503, "no_model");
     const meta = {
-      provider: res.headers.get("X-OU-Provider") || (free ? "openrouter" : ""),
-      model: free ? usedModel : (res.headers.get("X-OU-Model") || "")
+      provider: res.headers.get("X-OU-Provider") || ((mode === "free" || free === true) ? (providerId === "free" ? "openrouter" : (providerId || providerLabel || "openrouter")) : (providerId || providerLabel || "")),
+      model: (mode && mode !== "openuncensored") ? usedModel : (res.headers.get("X-OU-Model") || "")
     };
     if (onStart) onStart(meta);
 
@@ -594,25 +658,31 @@
 
   function refreshKeyUi() {
     if (!el.keyGate) return;
-    const free = useFree();
+    const prov = getProvider();
+    const byok = prov.id === "openuncensored";
     const hasKey = !!apiKey;
-    el.keyGate.classList.toggle("hidden", free || hasKey || messages.length > 0);
-    if (el.freeNote) el.freeNote.classList.toggle("hidden", !(free && messages.length === 0));
-    if (free) {
-      const short = String(FREE.model || "").split("/").pop().replace(":free", "");
-      el.footNote.textContent = "Free mode · no key needed";
-      el.footModel.textContent = `openrouter · ${short}`;
-      if (el.freeNoteSub) el.freeNoteSub.textContent = `Using ${FREE.model} through OpenRouter with the key built into this app. Free models are rate-limited.`;
-      if (el.heroTitle) el.heroTitle.innerHTML = 'Ask a <span class="grad-text">free open-source model</span> anything.';
-      if (el.heroCopy) el.heroCopy.textContent = `Free mode is built in: ${FREE.model} via OpenRouter, no API key needed. Free models are rate-limited. Switch to OpenUncensored (BYOK) in Settings for GLM-5.4 Uncensored.`;
-      if (el.input) el.input.placeholder = `Message ${short} (free)…`;
+    el.keyGate.classList.toggle("hidden", !byok || hasKey || messages.length > 0);
+    if (el.freeNote) el.freeNote.classList.toggle("hidden", byok || messages.length > 0);
+    const shortModel = String(prov.model || prov.def.label).split("/").pop().replace(":free", "");
+    if (!byok) {
+      const title = prov.kind === "local" ? "Local server selected" : prov.kind === "custom" ? "Custom server selected" : "Free mode is on";
+      if (el.freeNoteTitle) el.freeNoteTitle.textContent = title;
+      if (el.freeNoteSub) el.freeNoteSub.textContent = `Using ${prov.model || "the selected model"}${prov.base ? ` at ${prov.base}` : ""}. ${prov.def.hint}`;
+      el.footNote.textContent = prov.kind === "local" ? "Local server · open source" : prov.kind === "custom" ? "Custom OpenAI-compatible server" : "Free mode · no API key needed";
+      el.footModel.textContent = `${prov.id} · ${shortModel}`;
+      if (el.brandSub) el.brandSub.textContent = prov.kind === "local" ? "Local open-source model" : prov.kind === "custom" ? "Custom OpenAI-compatible server" : "Free open-source models";
+      if (el.heroTitle) el.heroTitle.innerHTML = prov.kind === "local" ? 'Chat with a <span class="accent">local open-source model</span>' : prov.kind === "custom" ? 'Chat with your <span class="accent">custom model</span>' : 'Chat with <span class="accent">free open-source models</span>';
+      if (el.heroCopy) el.heroCopy.textContent = prov.def.hint + " Switch model source in Settings at any time.";
+      if (el.input) el.input.placeholder = `Message ${shortModel || "the model"}…`;
     } else {
-      el.footNote.textContent = hasKey ? "BYOK · Key saved on this device" : "BYOK · Key stays on this device";
+      el.footNote.textContent = hasKey ? "OpenUncensored · key saved on this device" : "OpenUncensored · API key required";
       el.footModel.textContent = `${MODEL} · ${settings.effort}`;
-      if (el.heroTitle) el.heroTitle.innerHTML = 'Ask <span class="grad-text">GLM-5.4 Uncensored</span> anything.';
-      if (el.heroCopy) el.heroCopy.textContent = "A 754B-parameter MoE loop transformer with its refusals removed by directional ablation, served live through the OpenUncensored API. Bring your own key — it stays on this device.";
+      if (el.brandSub) el.brandSub.textContent = "Powered by GLM-5.4 Uncensored";
+      if (el.heroTitle) el.heroTitle.innerHTML = 'Chat with <span class="accent">GLM-5.4 Uncensored</span>';
+      if (el.heroCopy) el.heroCopy.textContent = "A 754B-parameter MoE loop transformer with refusals removed by directional ablation, served through the OpenUncensored API. Bring your own key — it stays on this device.";
       if (el.input) el.input.placeholder = "Message GLM-5.4 Uncensored…";
     }
+    if (el.byokKeyGroup) el.byokKeyGroup.classList.toggle("hidden", !byok);
   }
 
   function syncSettingsUi() {
@@ -630,14 +700,32 @@
       btn.classList.toggle("active", active);
       btn.setAttribute("aria-checked", active ? "true" : "false");
     });
-    if (el.backendGroup) el.backendGroup.classList.toggle("hidden", !HAS_FREE_KEY);
-    if (el.backendBtns) {
-      el.backendBtns.querySelectorAll("button").forEach((btn) => {
-        const active = btn.dataset.backend === settings.backend;
-        btn.classList.toggle("active", active);
-        btn.setAttribute("aria-checked", active ? "true" : "false");
-      });
+    const prov = getProvider();
+    if (el.providerSelect) {
+      if (!el.providerSelect.options.length) {
+        PROVIDER_IDS.forEach((id) => {
+          if (id === "free" && !HAS_FREE_KEY) return;
+          const opt = document.createElement("option");
+          opt.value = id;
+          opt.textContent = PROVIDER_DEFS[id].label;
+          el.providerSelect.appendChild(opt);
+        });
+      }
+      el.providerSelect.value = prov.id;
     }
+    if (el.providerHint) el.providerHint.textContent = prov.def.hint;
+    if (el.providerBase) {
+      el.providerBase.value = prov.def.editableBase ? prov.base : "";
+      el.providerBase.disabled = !prov.def.editableBase;
+    }
+    if (el.providerModel) {
+      el.providerModel.value = prov.model;
+      el.providerModel.disabled = prov.id === "openuncensored";
+    }
+    if (el.providerKeyInput) el.providerKeyInput.value = prov.key;
+    if (el.providerBaseRow) el.providerBaseRow.classList.toggle("hidden", !prov.def.editableBase);
+    if (el.providerModelRow) el.providerModelRow.classList.toggle("hidden", prov.id === "openuncensored");
+    if (el.providerKeyRow) el.providerKeyRow.classList.toggle("hidden", !(prov.id === "custom" || prov.def.needsKey === "optional"));
     refreshKeyUi();
   }
 
@@ -758,13 +846,24 @@
 
   async function runAssistant() {
     if (isStreaming) return;
-    const free = useFree();
-    if (!free && !apiKey) {
+    const prov = getProvider();
+    const byok = prov.id === "openuncensored";
+    if (byok && !apiKey) {
       promptForKey();
       return;
     }
-    if (free && !HAS_FREE_KEY) {
-      showToast("Free mode key is not available");
+    if (prov.id === "free" && !HAS_FREE_KEY) {
+      showToast("Free mode key is not available. Choose another provider in Settings.");
+      return;
+    }
+    if (prov.id === "custom" && (!prov.base || !prov.model)) {
+      showToast("Set the server URL and model in Settings first");
+      openDrawer();
+      return;
+    }
+    if (!byok && !prov.model) {
+      showToast("Set a model name in Settings first");
+      openDrawer();
       return;
     }
 
@@ -776,22 +875,22 @@
       top_p: Number(settings.topP),
       max_tokens: Math.round(Number(settings.maxTokens))
     };
-    const payload = free
-      ? { model: FREE.model, ...sampling }
-      : {
+    const payload = byok
+      ? {
           model: MODEL,
           ...sampling,
           routing: { allow_fallbacks: false },
           chat_template_kwargs: { reasoning_effort: settings.effort }
-        };
+        }
+      : { model: prov.model, ...sampling };
 
     const assistant = {
       id: newId(),
       role: "assistant",
       content: "",
       reasoning: "",
-      effort: free ? "" : settings.effort,
-      stats: { provider: "", model: free ? FREE.model : "", promptTokens: undefined, completionTokens: undefined, totalTokens: undefined, cost: undefined, estTokens: 0, startedAt: Date.now() },
+      effort: byok ? settings.effort : "",
+      stats: { provider: "", model: byok ? "" : prov.model, promptTokens: undefined, completionTokens: undefined, totalTokens: undefined, cost: undefined, estTokens: 0, startedAt: Date.now() },
       error: false,
       stopped: false,
       ts: Date.now()
@@ -825,17 +924,22 @@
 
     const start = performance.now();
     try {
+      const mode = byok ? "openuncensored" : prov.kind;
+      const serverKey = prov.id === "free" ? FREE.apiKey : prov.key;
       const result = await streamChat({
         payload,
         signal,
-        apiBase: free ? OPENROUTER_BASE : API_BASE,
-        apiKeyValue: free ? FREE.apiKey : apiKey,
-        free,
-        fallbackModel: free ? FREE.fallbackModel : "",
+        apiBase: prov.base,
+        apiKeyValue: byok ? apiKey : serverKey,
+        free: prov.kind === "free",
+        fallbackModel: prov.fallback,
+        mode,
+        providerId: prov.id,
+        providerLabel: prov.def.label,
         onStart(meta) {
           if (activeRunId !== runId) return;
           if (meta && meta.provider) assistant.stats.provider = meta.provider;
-          if (free && meta && meta.model) assistant.stats.model = meta.model;
+          if (!byok && meta && meta.model) assistant.stats.model = meta.model;
           scheduleRender();
         },
         onChunk(chunk) {
@@ -851,7 +955,7 @@
 
       if (result && result.usage) applyUsage(assistant.stats, result.usage);
       if (result && result.meta && result.meta.provider && !assistant.stats.provider) assistant.stats.provider = result.meta.provider;
-      if (free && result && result.meta && result.meta.model) assistant.stats.model = result.meta.model;
+      if (!byok && result && result.meta && result.meta.model) assistant.stats.model = result.meta.model;
       assistant.stats.elapsedMs = Math.max(1, performance.now() - start);
 
       if (!assistant.content.trim()) {
@@ -868,7 +972,7 @@
         if (!assistant.content.trim() && !assistant.reasoning.trim()) assistant.content = "_Generation stopped._";
       } else {
         assistant.error = true;
-        const md = errorMarkdown(err, free);
+        const md = errorMarkdown(err, byok ? "openuncensored" : prov.kind);
         assistant.content = assistant.content.trim() ? `${assistant.content}\n\n---\n${md}` : md;
         if (err && err.status) assistant.stats.status = err.status;
       }
@@ -893,7 +997,7 @@
   async function sendMessage(text) {
     const content = String(text || "").trim();
     if (!content || isStreaming) return;
-    if (!useFree() && !apiKey) {
+    if (requiresByok() && !apiKey) {
       el.input.value = content;
       autoResizeInput();
       updateComposerUi();
@@ -914,7 +1018,7 @@
     if (isStreaming) return;
     const last = messages[messages.length - 1];
     if (!last || last.role !== "assistant") return;
-    if (!useFree() && !apiKey) {
+    if (requiresByok() && !apiKey) {
       promptForKey();
       return;
     }
@@ -1045,25 +1149,28 @@
         syncSettingsUi();
       });
     });
-    if (el.backendBtns) {
-      el.backendBtns.querySelectorAll("button").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          if (!HAS_FREE_KEY) return;
-          settings.backend = btn.dataset.backend === "free" ? "free" : "openuncensored";
-          saveSettings();
-          syncSettingsUi();
-          showToast(settings.backend === "free" ? "Free mode enabled" : "OpenUncensored (BYOK) selected");
-        });
-      });
-    }
-    if (el.freeSwitchBtn) {
-      el.freeSwitchBtn.addEventListener("click", () => {
-        settings.backend = "openuncensored";
+    const saveProviderField = (field, value) => {
+      const id = settings.provider;
+      settings.providers = settings.providers || {};
+      settings.providers[id] = Object.assign({}, settings.providers[id] || {}, { [field]: value });
+      saveSettings();
+      refreshKeyUi();
+    };
+    if (el.providerSelect) {
+      el.providerSelect.addEventListener("change", () => {
+        settings.provider = el.providerSelect.value;
         saveSettings();
         syncSettingsUi();
+        showToast(`Using ${PROVIDER_DEFS[settings.provider].label}`);
+      });
+    }
+    if (el.providerBase) el.providerBase.addEventListener("input", () => saveProviderField("base", el.providerBase.value.trim()));
+    if (el.providerModel) el.providerModel.addEventListener("input", () => saveProviderField("model", el.providerModel.value.trim()));
+    if (el.providerKeyInput) el.providerKeyInput.addEventListener("input", () => saveProviderField("key", el.providerKeyInput.value.trim()));
+    if (el.freeSwitchBtn) {
+      el.freeSwitchBtn.addEventListener("click", () => {
         openDrawer();
-        showToast("Paste your OpenUncensored API key in Settings");
-        setTimeout(() => { try { el.keyInput.focus({ preventScroll: true }); } catch (_) {} }, 260);
+        setTimeout(() => { try { el.providerSelect.focus({ preventScroll: true }); } catch (_) {} }, 260);
       });
     }
     el.systemPrompt.addEventListener("input", () => {
@@ -1131,7 +1238,7 @@
       chip.className = "chip";
       chip.textContent = prompt;
       chip.addEventListener("click", () => {
-        if (!useFree() && !apiKey) {
+        if (requiresByok() && !apiKey) {
           el.input.value = prompt;
           autoResizeInput();
           updateComposerUi();
@@ -1155,8 +1262,10 @@
       gateKeyInput: $("gateKeyInput"),
       gateKeySave: $("gateKeySave"),
       freeNote: $("freeNote"),
+      freeNoteTitle: $("freeNoteTitle"),
       freeNoteSub: $("freeNoteSub"),
       freeSwitchBtn: $("freeSwitchBtn"),
+      brandSub: $("brandSub"),
       exampleChips: $("exampleChips"),
       messages: $("messages"),
       input: $("input"),
@@ -1173,7 +1282,15 @@
       keyInput: $("keyInput"),
       keyToggle: $("keyToggle"),
       backendGroup: $("backendGroup"),
-      backendBtns: $("backendBtns"),
+      providerSelect: $("providerSelect"),
+      providerBase: $("providerBase"),
+      providerBaseRow: $("providerBaseRow"),
+      providerModel: $("providerModel"),
+      providerModelRow: $("providerModelRow"),
+      providerKeyInput: $("providerKeyInput"),
+      providerKeyRow: $("providerKeyRow"),
+      providerHint: $("providerHint"),
+      byokKeyGroup: $("byokKeyGroup"),
       effortGroup: $("effortGroup"),
       systemPrompt: $("systemPrompt"),
       temperature: $("temperature"),
