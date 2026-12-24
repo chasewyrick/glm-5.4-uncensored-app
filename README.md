@@ -44,7 +44,7 @@ qa/                      Headless Edge/Playwright UI tests against a local SSE m
 
 ### Windows
 
-Download `GLM-5.4-Uncensored.exe` from the [Releases](../../releases) page, or build it yourself:
+Download [`GLM-5.4-Uncensored.exe`](https://github.com/chasewyrick/glm-5.4-uncensored-app/releases/download/v1.0.0/GLM-5.4-Uncensored.exe) from the [v1.0.0 release](../../releases/tag/v1.0.0), or build it yourself:
 
 ```powershell
 pip install -r windows\requirements.txt
@@ -56,7 +56,7 @@ It requires the Microsoft Edge WebView2 Runtime, which is preinstalled on Window
 
 ### iOS — sideload the unsigned IPA
 
-The **Build unsigned iOS IPA** workflow produces `GLM54Chat-unsigned.ipa` (arm64, iOS 15+, unsigned). Download it from the workflow run's Artifacts, then install with any sideloading tool:
+The **Build unsigned iOS IPA** workflow produces `GLM54Chat-unsigned.ipa` (arm64, iOS 15+, unsigned). The current build is attached to the [v1.0.0 release](https://github.com/chasewyrick/glm-5.4-uncensored-app/releases/download/v1.0.0/GLM54Chat-unsigned.ipa) (the same build is attached to the [v1.0.0 release](https://github.com/chasewyrick/glm-5.4-uncensored-app/releases/download/v1.0.0/GLM54Chat-unsigned.ipa)). Install with any sideloading tool:
 
 - **Sideloadly** (Windows/macOS): drag the IPA in, enter your Apple ID, Start. Free Apple IDs sign for 7 days; a paid Apple Developer account signs for 1 year.
 - **AltStore / SideStore**, **TrollStore** (on supported iOS versions), **ESign**, **Scarlet**, etc.
