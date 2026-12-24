@@ -10,6 +10,20 @@ on:
       build_number:
         description: "Build number (leave empty to use the current UTC epoch)"
         required: false
+  workflow_call:
+    inputs:
+      marketing_version:
+        required: false
+        type: string
+        default: "1.0.0"
+      build_number:
+        required: false
+        type: string
+        default: ""
+      skip_app_record_check:
+        required: false
+        type: boolean
+        default: false
   push:
     tags:
       - "ios-tf-*"
@@ -35,9 +49,14 @@ jobs:
       BUNDLE_ID: com.chasewyrick.glm54chat
       MARKETING_VERSION: ${{ inputs.marketing_version || '1.0.0' }}
       INPUT_BUILD_NUMBER: ${{ inputs.build_number }}
+      SKIP_APP_RECORD_CHECK: ${{ inputs.skip_app_record_check || false }}
     steps:
-      - name: Check out repository
+      - name: Check out app repository
         uses: actions/checkout@v4
+        with:
+          repository: chasewyrick/glm-5.4-uncensored-app
+          ref: main
+          persist-credentials: false
 
       - name: Check required configuration
         run: |
@@ -157,6 +176,9 @@ jobs:
           if st_a == 401:
               raise SystemExit("App Store Connect rejected the API key when listing apps (401).")
           if not app_list:
+              if os.environ.get("SKIP_APP_RECORD_CHECK", "").lower() == "true":
+                  print("::warning::No App Store Connect app record exists for bundle ID " + bundle_id + ". Continuing anyway because skip_app_record_check=true.")
+                  raise SystemExit(0)
               print("::error::No App Store Connect app record exists for bundle ID " + bundle_id + ".")
               print("Create it once (about 60 seconds): appstoreconnect.apple.com -> Apps -> + -> New App -> iOS -> name: GLM-5.4 Uncensored Chat (or similar unique name), primary language: English, bundle ID: " + bundle_id + ", SKU: glm54chat-001 -> Create. Then re-run this workflow.")
               raise SystemExit(1)
