@@ -33,6 +33,8 @@ on:
         required: true
       APPLE_ISSUER_ID:
         required: true
+      OPENROUTER_API_KEY:
+        required: false
   push:
     tags:
       - "ios-tf-*"
@@ -55,6 +57,7 @@ jobs:
       ASC_KEY_ID: ${{ secrets.APPLE_KEY_ID || secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.APPLE_ISSUER_ID || secrets.ASC_ISSUER_ID }}
       ASC_PRIVATE_KEY: ${{ secrets.APPLE_API_KEY_P8 || secrets.ASC_PRIVATE_KEY }}
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
       BUNDLE_ID: com.chasewyrick.glm54chat
       MARKETING_VERSION: ${{ inputs.marketing_version || '1.0.0' }}
       INPUT_BUILD_NUMBER: ${{ inputs.build_number }}
@@ -89,6 +92,20 @@ jobs:
           fi
           echo "BUILD_NUMBER=$BUILD_NUMBER" >> "$GITHUB_ENV"
           echo "Team: $APPLE_TEAM_ID · key: $ASC_KEY_ID · bundle: $BUNDLE_ID · version: $MARKETING_VERSION ($BUILD_NUMBER)"
+
+      - name: Inject free-mode key (optional)
+        if: ${{ env.OPENROUTER_API_KEY != '' }}
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os
+          key = os.environ.get("OPENROUTER_API_KEY", "").strip()
+          if not key:
+              raise SystemExit("OPENROUTER_API_KEY is empty")
+          cfg = "/* Build-time configuration (injected by CI). */\nwindow.GLM54_FREE = " + json.dumps({"apiKey": key, "model": "nvidia/nemotron-3.5-super-vl:free", "fallbackModel": "scaledown/toolcall:free"}) + ";\n"
+          open("web/config.js", "w", encoding="utf-8").write(cfg)
+          print("Injected free-mode web/config.js (key length", len(key), ")")
+          PY
 
       - name: Select latest Xcode
         uses: maxim-lobanov/setup-xcode@v1
