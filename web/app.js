@@ -664,22 +664,24 @@
     el.keyGate.classList.toggle("hidden", !byok || hasKey || messages.length > 0);
     if (el.freeNote) el.freeNote.classList.toggle("hidden", byok || messages.length > 0);
     const shortModel = String(prov.model || prov.def.label).split("/").pop().replace(":free", "");
+    const shortName = {
+      free: "OpenRouter free models", pollinations: "Pollinations (free)", ollama: "Ollama (local)",
+      lmstudio: "LM Studio (local)", llamacpp: "llama.cpp (local)", custom: "Custom server", openuncensored: "GLM-5.4 Uncensored"
+    }[prov.id] || prov.def.label;
     if (!byok) {
-      const title = prov.kind === "local" ? "Local server selected" : prov.kind === "custom" ? "Custom server selected" : "Free mode is on";
+      const title = prov.kind === "local" ? "Local server" : prov.kind === "custom" ? "Custom server" : "Free mode";
       if (el.freeNoteTitle) el.freeNoteTitle.textContent = title;
-      if (el.freeNoteSub) el.freeNoteSub.textContent = `Using ${prov.model || "the selected model"}${prov.base ? ` at ${prov.base}` : ""}. ${prov.def.hint}`;
-      el.footNote.textContent = prov.kind === "local" ? "Local server · open source" : prov.kind === "custom" ? "Custom OpenAI-compatible server" : "Free mode · no API key needed";
+      if (el.freeNoteSub) el.freeNoteSub.textContent = `${prov.model || "model"} · ${shortName} · no key needed`;
+      el.footNote.textContent = prov.kind === "local" ? "Local server · open source" : prov.kind === "custom" ? "Custom server" : "Free mode · no key needed";
       el.footModel.textContent = `${prov.id} · ${shortModel}`;
-      if (el.brandSub) el.brandSub.textContent = prov.kind === "local" ? "Local open-source model" : prov.kind === "custom" ? "Custom OpenAI-compatible server" : "Free open-source models";
-      if (el.heroTitle) el.heroTitle.innerHTML = prov.kind === "local" ? 'Chat with a <span class="accent">local open-source model</span>' : prov.kind === "custom" ? 'Chat with your <span class="accent">custom model</span>' : 'Chat with <span class="accent">free open-source models</span>';
-      if (el.heroCopy) el.heroCopy.textContent = prov.def.hint + " Switch model source in Settings at any time.";
+      if (el.heroTitle) el.heroTitle.textContent = shortName;
+      if (el.heroCopy) el.heroCopy.textContent = prov.kind === "local" ? "Chat with open-source models running on your own computer." : prov.kind === "custom" ? "Chat with any OpenAI-compatible server." : "Chat with free open-source models. No API key needed.";
       if (el.input) el.input.placeholder = `Message ${shortModel || "the model"}…`;
     } else {
       el.footNote.textContent = hasKey ? "OpenUncensored · key saved on this device" : "OpenUncensored · API key required";
       el.footModel.textContent = `${MODEL} · ${settings.effort}`;
-      if (el.brandSub) el.brandSub.textContent = "Powered by GLM-5.4 Uncensored";
-      if (el.heroTitle) el.heroTitle.innerHTML = 'Chat with <span class="accent">GLM-5.4 Uncensored</span>';
-      if (el.heroCopy) el.heroCopy.textContent = "A 754B-parameter MoE loop transformer with refusals removed by directional ablation, served through the OpenUncensored API. Bring your own key — it stays on this device.";
+      if (el.heroTitle) el.heroTitle.textContent = "GLM-5.4 Uncensored";
+      if (el.heroCopy) el.heroCopy.textContent = "Ask anything. Add your OpenUncensored API key below — it stays on this device — or choose a free or local model in Settings.";
       if (el.input) el.input.placeholder = "Message GLM-5.4 Uncensored…";
     }
     if (el.byokKeyGroup) el.byokKeyGroup.classList.toggle("hidden", !byok);
